@@ -1,0 +1,2 @@
+# linux-protonpass-desktop-updater
+

@@ -4,22 +4,81 @@ FILE_NAME="update.sh"
 DEBUG=true
 
 source functions.sh
+source lib/version.sh
+source lib/download.sh
+
+main(){
+
+  
+  local installed_version # For some reason local swallows the error message if i define it directly
+  local latest_stable_release
+
+  # Check what version currently is installed on the machine
+  installed_version=$(installed_version_number)
+  if [ $? -ne 0 ]; then
+    echo "Error something went wrong retrieving installed version number"
+    exit 1
+  fi
+  installed_version=$(echo $installed_version | tr -d ".\"")
+
+  local temp_dir=$(mktemp -d)
+  local temp_file=$(mktemp -p $temp_dir)
+
+  # Download the versions from proton
+  download_versions "$temp_file"
+  if [ $? -ne 0 ]; then
+    echo "Something went wrong downloading all versions file"
+  fi
+
+  # Extract the latest stable version from the json file
+  latest_stable_release=$(extract_latest_stable_release "$temp_file")
+  if [ $? -ne 0 ]; then
+    echo "Something went wrong while extracting latest stable release"
+  fi
+
+  # Retrieve the version number from the latest stable release object
+  local latest_release_version_number
+  latest_release_version_number=$(extract_version_number "$latest_stable_release")
+  if [ $? -ne 0 ]; then
+    echo "Something went wrong while trying to extract version number from latest stable release"
+  fi
+
+  # Compare the latests version number with the installed version number
+  if [ "$latest_release_version_number" -lt "$installed_version" ]; then
+    echo "Er is GEEN nieuwere versie beschikbaar!"
+    exit
+  fi
+
+  echo "Er is een nieuwe versie beschikbaar :)"
+
+  local distro_download
+  distro_download=$(extract_distro_specific_download "$latest_stable_release" ".deb (Ubuntu/Debian)")
+  if [ $? -ne 0 ]; then
+    echo "Something went wrong while trying to extract distro specific installation"
+  fi
+  
+
+  echo $(echo "$distro_download" | jq '.')
 
 
 
-# Check if proton pass is installed
-if dpkg -s proton-pass | grep '^Version:' | awk '{print $2}' | tr -d ".\""; then
-  echo "installed"
-else
-  exit "Not installed"
-fi
 
+
+
+
+
+
+}
+
+main "$@"
 
 exit
 
 
-temp_dir=$(mktemp -d)
-temp_file=$(mktemp -p $temp_dir)
+
+
+
+
 
 
 # Fetch json
@@ -33,8 +92,12 @@ else
 fi
 
 
-# Retrieve the latetst stable version
-latest_release=$(jq '.Releases' $temp_file | jq -r 'map(select(.CategoryName | . == "Stable")) | sort_by(.Version) | reverse | [first]')
+latest_release=$(latest_stable_release "$temp_file")
+
+echo "$latest_release"
+
+exit
+
 if [ $? -eq 0 || -z "$latest_release" ]; then
   echo "ERROR: Something went wrong with retrieving the latest stable object from the json"
   exit
